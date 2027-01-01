@@ -4,4 +4,7 @@ HT_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 if [ "${1:-}" = update ]; then
   exec bash "$HT_ROOT/install.sh" --no-menu
 fi
+if [ -f "$HT_ROOT/.relay-mode" ]; then
+  exec /usr/bin/python3 "$HT_ROOT/lib/relay.py" "$@"
+fi
 exec /usr/bin/python3 "$HT_ROOT/lib/toolkit.py" "$@"

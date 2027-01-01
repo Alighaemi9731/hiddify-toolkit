@@ -1,23 +1,40 @@
 #!/usr/bin/env bash
-# Toolkit 2 supports the Hiddify 14.2 layout. For Hiddify 12 use tag v1.8.2.
+# Toolkit 2 supports Hiddify 14.2 or a dedicated allport relay.
 set -euo pipefail
 REF=""
 OPEN_MENU=1
 ARCHIVE=""
 SKIP_PERFORMANCE_DEFAULTS=0
+ROLE=auto
 while [ $# -gt 0 ]; do
   case "$1" in
     --ref) REF="${2:?missing ref}"; shift ;;
     --no-menu) OPEN_MENU=0 ;;
     --archive) ARCHIVE="${2:?missing local release archive}"; shift ;;
     --no-performance-defaults) SKIP_PERFORMANCE_DEFAULTS=1 ;;
+    --relay) ROLE=relay ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
 [ "$(id -u)" = 0 ] || { echo 'Run as root'; exit 1; }
-VERSION="$(cat /opt/hiddify-manager/VERSION)"
-[[ "$VERSION" =~ ^14\.2\.[0-9]+$ ]] || { echo "Toolkit 2 requires Hiddify 14.2.x. Hiddify 12: install tag v1.8.2."; exit 1; }
+if [ "$ROLE" = auto ]; then
+  if [ -f /opt/hiddify-manager/VERSION ]; then ROLE=panel
+  elif [ -x /usr/local/sbin/allport-relay ]; then ROLE=relay
+  else echo 'Expected Hiddify 14.2 or a dedicated allport relay.' >&2; exit 1
+  fi
+fi
+if [ "$ROLE" = panel ]; then
+  VERSION="$(cat /opt/hiddify-manager/VERSION)"
+  [[ "$VERSION" =~ ^14\.2\.[0-9]+$ ]] || { echo "Toolkit 2 requires Hiddify 14.2.x. Hiddify 12: install tag v1.8.2."; exit 1; }
+  [ ! -e /opt/hiddify-toolkit/.relay-mode ] || { echo 'Uninstall relay mode first.' >&2; exit 1; }
+else
+  [ ! -e /opt/hiddify-manager/VERSION ] && [ ! -e /var/lib/hiddify-toolkit/settings.json ] ||
+    { echo 'Relay mode requires a dedicated relay host.' >&2; exit 1; }
+  if [ -d /opt/hiddify-toolkit ] && [ ! -f /opt/hiddify-toolkit/.relay-mode ]; then
+    echo 'Existing toolkit is not a relay installation.' >&2; exit 1
+  fi
+fi
 for cmd in curl tar python3 nft ip ss systemctl; do
   command -v "$cmd" >/dev/null || { echo "Missing prerequisite: $cmd"; exit 1; }
 done
@@ -121,7 +138,14 @@ if __name__ == '__main__':
         sys.exit(f'Cannot prove safe downgrade: {exc}')
 PYDOWNGRADE
 # <<< downgrade guard
-python3 "$TMP/source/lib/toolkit.py" preflight
+if [ "$ROLE" = relay ]; then
+  [ -f "$TMP/source/lib/relay.py" ] || { echo 'Relay mode requires 2.3 or later.' >&2; exit 1; }
+  python3 "$TMP/source/lib/relay.py" preflight
+  touch "$TMP/source/.relay-mode"
+else
+  [ ! -e "$TMP/source/.relay-mode" ] || exit 1
+  python3 "$TMP/source/lib/toolkit.py" preflight
+fi
 if [ -d /var/lib/hiddify-toolkit/enabled ] && find /var/lib/hiddify-toolkit/enabled -type f -print -quit | grep -q .; then
   echo 'Legacy Toolkit 1 modules are enabled. Revert/uninstall Toolkit 1 first.' >&2; exit 1
 fi

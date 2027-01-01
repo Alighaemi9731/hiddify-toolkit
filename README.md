@@ -1,6 +1,6 @@
-# Hiddify Toolkit 2.2
+# Hiddify Toolkit 2.3
 
-Ten independently reversible features for **Hiddify Manager/Panel 14.2.x** (live validated on **14.2.0**).
+Ten independently reversible features for **Hiddify Manager/Panel 14.2.x** (live validated on **14.2.0**) and a separate mode for **dedicated allport-relay hosts**.
 Toolkit 2 does not support Hiddify 12. For those servers keep [v1.8.2](https://github.com/Alighaemi9731/hiddify-toolkit/releases/tag/v1.8.2).
 
 ## Install
@@ -9,7 +9,7 @@ Toolkit 2 does not support Hiddify 12. For those servers keep [v1.8.2](https://g
 bash <(curl -fsSL https://raw.githubusercontent.com/Alighaemi9731/hiddify-toolkit/main/install.sh)
 ```
 
-The one-line command selects the newest published stable **v2.x.x** release for Hiddify 14.
+The one-line command selects the newest published stable **v2.x.x** release. The installer detects Hiddify 14.2 first and otherwise checks for the dedicated relay service.
 It skips drafts, prereleases, v1 (Hiddify 12), and other major versions; it never silently falls back to unreleased main code.
 The update command and menu use the same release selection. For an explicit rollback, `--ref v2.0.0` remains available.
 
@@ -17,6 +17,23 @@ Requires root, systemd, Python 3, curl, tar, iproute2 and nftables (the tested H
 The installer verifies the panel version, interpreter, paths and all patch signatures **before replacing existing toolkit code**.
 Legacy Toolkit 1 installations with enabled modules must be reverted/uninstalled using version 1 first.
 Nothing is automatically changed on your other servers by publishing a release.
+
+## Dedicated relay hosts
+
+The same installer detects an existing active `allport-relay.service` with the IPv4 `allport_relay` nftables table, DNAT, SNAT and forwarding. To require relay mode explicitly, pass `--relay` to the installer. Relay mode requires Toolkit 2.3 or later and runs separately from the panel features.
+
+`relay-conntrack` is enabled on first install by default. It sets the host-wide TCP established tracking timeout to the lower of the current value and 900 seconds. It raises the connection table maximum to at least 524288 on hosts with 3 GiB or more memory, or 262144 at 2 GiB. Smaller hosts keep their existing maximum. This gives the table more space and recycles stale NAT mappings sooner. Each destination IP and port still has a finite source port pool. A TCP session idle longer than the tracking timeout may need to reconnect. Existing mappings retain their current expiry until refreshed. The installer never flushes sessions.
+
+The profile takes effect live and after relay starts through a systemd drop-in. The original values are recorded in `/var/lib/hiddify-toolkit/relay.json`. Explicit reverts and the install option `--no-performance-defaults` persist across updates. Revert restores matching managed values and checks live usage before lowering the maximum.
+
+```bash
+hiddify-toolkit status
+hiddify-toolkit apply relay-conntrack
+hiddify-toolkit revert relay-conntrack
+hiddify-toolkit update
+```
+
+## Panel hosts
 
 | Feature | ID | Installation default |
 |---|---|---|
