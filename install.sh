@@ -100,6 +100,8 @@ import sys
 
 
 def check_downgrade(source_version, enabled, managed=False):
+    if tuple(map(int, source_version.split('.'))) < (2, 2, 0) and 'rpxy-capacity' in enabled:
+        raise ValueError('Revert rpxy-capacity using Toolkit 2.2 before downgrading')
     performance = {'tcp-memory', 'tcp-timewait', 'rpxy-nodelay'}
     if tuple(map(int, source_version.split('.'))) < (2, 1, 0) and (managed or performance.intersection(enabled)):
         raise ValueError('Revert tcp-memory, tcp-timewait and rpxy-nodelay using Toolkit 2.1 before downgrading to 2.0.x')
@@ -111,6 +113,8 @@ if __name__ == '__main__':
         settings = state/'settings.json'
         receipt = state/'performance.json'
         enabled = json.loads(settings.read_text()).get('enabled', []) if settings.exists() else []
+        if Path('/etc/systemd/system/hiddify-rpxy-l4.service.d/92-hiddify-toolkit-capacity.conf').exists():
+            enabled.append('rpxy-capacity')
         active = json.loads(receipt.read_text()) if receipt.exists() else {}
         check_downgrade(sys.argv[1], enabled, bool(active.get('parameters') or active.get('nodelay')))
     except Exception as exc:

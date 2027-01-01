@@ -1,6 +1,6 @@
-# Hiddify Toolkit 2.1
+# Hiddify Toolkit 2.2
 
-Nine independently reversible features for **Hiddify Manager/Panel 14.2.x** (live validated on **14.2.0**).
+Ten independently reversible features for **Hiddify Manager/Panel 14.2.x** (live validated on **14.2.0**).
 Toolkit 2 does not support Hiddify 12. For those servers keep [v1.8.2](https://github.com/Alighaemi9731/hiddify-toolkit/releases/tag/v1.8.2).
 
 ## Install
@@ -29,10 +29,11 @@ Nothing is automatically changed on your other servers by publishing a release.
 | Raise aggregate TCP memory thresholds using the server's RAM | `tcp-memory` | On when compatible |
 | Raise the small TIME_WAIT capacity limit | `tcp-timewait` | On when compatible |
 | Set TCP_NODELAY on the rpxy service's TCP connections | `rpxy-nodelay` | On when compatible |
+| Raise the rpxy TCP limit and bound unacknowledged writes on TCP 443 | `rpxy-capacity` | **On when compatible** |
 
-The four panel defaults are applied as a validated batch with at most one panel restart. Existing proxy cores are not restarted by toolkit patch operations.
+The four panel defaults are applied as a validated batch with at most one panel restart. Applying or reverting `rpxy-capacity` can briefly interrupt connections while the rpxy gateway restarts.
 A panel restart can briefly interrupt panel requests and subscription generation; Hiddify may run its own database migrations when it starts.
-The three performance defaults are capability checked on Ubuntu **24.04 / 26.04** before activation. An unavailable performance option is skipped with its reason; it does not block the panel defaults.
+Performance defaults are capability checked on Ubuntu **24.04 / 26.04** before activation. The installer reports skipped options.
 There are no IPv6-control, log-cleanup, dashboard, fixed-ECH or WARP modules.
 
 The domain patches remove only their specific restrictions. DNS must still resolve; other domain/proxy validations remain.
@@ -42,7 +43,7 @@ The trailing-dot patch applies to the Admin V2 Domains API; the initial quick-se
 ## Commands
 
 ```bash
-hiddify-toolkit                         # interactive six-feature menu
+hiddify-toolkit                         # interactive menu
 hiddify-toolkit status
 hiddify-toolkit revert cdn-same-ip       # restore only this check
 hiddify-toolkit apply cdn-same-ip
@@ -58,7 +59,13 @@ For offline deployments use `--archive /path/to/release.tgz` with an archive con
 
 ### TCP capacity and rpxy latency
 
+On first install or upgrade to 2.2, `rpxy-capacity` raises the stock `tcp_max_connections` from 8192 to 32768 and sets TCP_USER_TIMEOUT to 120000 ms on the rpxy TCP 443 listener. New connections inherit the timeout. A stalled transmission can close after two minutes without acknowledgement. Idle connections with no outstanding data are unaffected. Plan for higher memory use under heavy load.
+
+This option requires an active Hiddify rpxy listener, the stock generated TOML layout, Python 3.11+ and root pidfd access on Linux x86_64 or aarch64. The service startup hooks and minute guard restore managed values after regeneration. The guard avoids restarting the gateway. Custom limits are preserved. Use `hiddify-toolkit status` to check the file, systemd drop-in and listener. Revert this option before downgrading below 2.2. The rollback restores the original marked line and restarts the running gateway with its application defaults.
+
 ```bash
+hiddify-toolkit apply rpxy-capacity
+hiddify-toolkit revert rpxy-capacity
 hiddify-toolkit apply tcp-memory
 hiddify-toolkit apply tcp-timewait
 hiddify-toolkit apply rpxy-nodelay
@@ -78,7 +85,7 @@ Before enabling, a disposable cgroup test proves NODELAY on both directions, rep
 The owned sysctl file is `/etc/sysctl.d/zzzz-hiddify-toolkit-performance.conf`. Original runtime values, receipts and the locally-built helper live under `/var/lib/hiddify-toolkit`. The guard repairs enabled runtime settings after native configuration changes.
 Revert restores original sysctl values when they still match the last Toolkit value; it preserves externally changed runtime values. It removes only the owned BPF attachment and drop-in. Established sockets retain NODELAY until natural closure; new connections return to the application's normal behavior.
 Existing independent tuning (including older manually deployed performance helpers) is preserved; reverting Toolkit does not disable another tool's settings.
-Before downgrading to 2.0.x, revert all three performance options using 2.1 first, because older versions do not know how to remove them. The current installer rejects a downgrade while these options or their runtime receipts remain active, including a stale release-list response.
+Before downgrading to 2.0.x, revert all four performance options with the current release. The installer checks settings and ownership records before replacing the toolkit.
 
 Ubuntu 24 and 26 can have different kernels and capabilities. Compatibility is checked on the running host rather than inferred from the Ubuntu name. The profile leaves congestion control, installed qdiscs, MTU/MSS, offloads, IRQ/RPS and conntrack settings unchanged. A provider bottleneck or a bad client route still needs separate diagnosis; these options do not promise zero latency.
 

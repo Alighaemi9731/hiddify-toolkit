@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hiddify Toolkit 2: six opt-in/default features for the Hiddify 14.2 layout."""
+"""Hiddify Toolkit 2 for the Hiddify 14.2 layout."""
 import argparse
 import ast
 from contextlib import contextmanager
@@ -17,13 +17,14 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import performance
+import capacity
 
 ROOT = Path(__file__).resolve().parents[1]
 MANAGER = Path(os.environ.get('HT_MANAGER', '/opt/hiddify-manager'))
 STATE = Path(os.environ.get('HT_STATE', '/var/lib/hiddify-toolkit'))
 SYSTEMD = Path('/etc/systemd/system')
 PANEL_DEFAULTS = ('reality-alpn', 'fakedomain-dot', 'cdn-same-ip', 'direct-any-ip')
-DEFAULTS = PANEL_DEFAULTS + performance.FEATURES
+DEFAULTS = PANEL_DEFAULTS + performance.FEATURES + (capacity.FEATURE,)
 FEATURES = {
     'reality-alpn': 'Offer h2 and http/1.1 for Reality checks',
     'outbound-ip': 'Choose an already-assigned outbound IPv4 (optional)',
@@ -34,6 +35,7 @@ FEATURES = {
     'tcp-memory': 'RAM-aware aggregate TCP memory capacity',
     'tcp-timewait': 'Raise the small TIME_WAIT capacity limit',
     'rpxy-nodelay': 'Reduce small-message latency in rpxy TCP sockets',
+    capacity.FEATURE: 'rpxy TCP 443: 32768 connections, 120s unacknowledged data timeout',
 }
 # Exact replacements are constrained to the expected AST node and are independent.
 PATCHES = {
@@ -346,6 +348,8 @@ def change(conf, old, install_units=True):
     validate_aliases(conf)
     validate_outbound(conf)
     performance.preflight(conf, STATE)
+    if capacity.FEATURE in conf['enabled'] and capacity.FEATURE not in old['enabled']:
+        capacity.preflight()
     active = panel_active()
     prepared = False
     try:
@@ -359,6 +363,8 @@ def change(conf, old, install_units=True):
             units()
         if changed and active:
             restart_panel()
+        if capacity.FEATURE in conf['enabled'] or capacity.FEATURE in old['enabled']:
+            capacity.sync(capacity.FEATURE in conf['enabled'])
     except Exception:
         if prepared:
             with lock('files'):
@@ -392,6 +398,16 @@ def bootstrap():
         conf['performance_defaults_skipped'] = skipped
         for feature, reason in skipped.items():
             print(f'{feature}: automatic default skipped: {reason}')
+    if not conf.get('capacity_default_initialized'):
+        conf['capacity_default_initialized'] = True
+        if os.environ.get('HT_SKIP_PERFORMANCE_DEFAULTS') != '1':
+            try:
+                capacity.preflight()
+            except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired, ImportError) as exc:
+                conf.setdefault('performance_defaults_skipped', {})[capacity.FEATURE] = str(exc)
+                print(f'{capacity.FEATURE}: automatic default skipped: {exc}')
+            else:
+                conf['enabled'] = sorted(set(conf['enabled']) | {capacity.FEATURE})
     try:
         change(conf, old)
     except Exception:
@@ -423,6 +439,8 @@ def reassert(prepare=False, network_only=False):
             performance.sync(conf, STATE, ROOT/'lib/toolkit.py')
     if changed and not prepare and panel_active():
         restart_panel()
+    if not prepare and not network_only and capacity.FEATURE in conf['enabled']:
+        capacity.sync(True, guard=True)
     if network_error:
         raise network_error
 
@@ -437,6 +455,8 @@ def status():
             if feature in PATCHES:
                 source = (package/PATCHES[feature][0]).read_text()
                 applied = transform(feature, source) == source
+            elif feature == capacity.FEATURE and enabled:
+                applied = capacity.status()
             elif feature in performance.FEATURES and enabled:
                 applied = performance.status(feature, STATE)
             elif enabled:
@@ -462,6 +482,9 @@ def activate(feature, args):
         raise ValueError('Panel Apply/update is active; retry after it finishes')
     old = read_config()
     conf = json.loads(json.dumps(old))
+    if feature == capacity.FEATURE:
+        conf['capacity_default_initialized'] = True
+        conf.setdefault('performance_defaults_skipped', {}).pop(feature, None)
     if feature in performance.FEATURES:
         conf['performance_defaults_initialized'] = True
         conf.setdefault('performance_defaults_skipped', {}).pop(feature, None)
@@ -495,6 +518,9 @@ def revert(feature):
         raise ValueError('Panel Apply/update is active; retry after it finishes')
     old = read_config()
     conf = json.loads(json.dumps(old))
+    if feature == capacity.FEATURE:
+        conf['capacity_default_initialized'] = True
+        conf.setdefault('performance_defaults_skipped', {}).pop(feature, None)
     if feature in performance.FEATURES:
         conf['performance_defaults_initialized'] = True
         conf.setdefault('performance_defaults_skipped', {}).pop(feature, None)

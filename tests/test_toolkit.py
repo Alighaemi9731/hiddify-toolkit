@@ -71,6 +71,7 @@ class LifecycleTests(unittest.TestCase):
             path=self.pkg/rel;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(fixture(feature))
         self.patches=[patch.object(t,'STATE',self.state),patch.object(t,'supported',return_value=(self.pkg,Path(sys.executable))),patch.object(t,'panel_active',return_value=True),patch.object(t,'restart_panel'),patch.object(t,'units'),patch.object(t,'network_sync'),patch.object(t,'installation_busy',return_value=False)]
         self.patches += [patch.object(t.performance,'eligible_defaults',return_value=(list(t.performance.FEATURES),{})),patch.object(t.performance,'preflight'),patch.object(t.performance,'sync')]
+        self.patches += [patch.object(t.capacity,'preflight'),patch.object(t.capacity,'sync')]
         self.mocks=[p.start() for p in self.patches]
     def tearDown(self):
         for p in reversed(self.patches):p.stop()
@@ -115,16 +116,29 @@ class LifecycleTests(unittest.TestCase):
     def test_upgrade_adds_new_defaults_once_without_reenabling_old_panel_choices(self):
         t.write_config({'initialized':True,'enabled':['direct-any-ip'],'aliases':[],'outbound':None})
         t.bootstrap()
-        self.assertEqual(set(t.read_config()['enabled']),{'direct-any-ip',*t.performance.FEATURES})
+        self.assertEqual(set(t.read_config()['enabled']),{'direct-any-ip',*t.performance.FEATURES,'rpxy-capacity'})
         t.revert('rpxy-nodelay');t.bootstrap()
         self.assertNotIn('rpxy-nodelay',t.read_config()['enabled'])
         self.assertNotIn('cdn-same-ip',t.read_config()['enabled'])
 
     def test_unavailable_performance_does_not_block_panel_install(self):
+        self.mocks[10].side_effect=ValueError('no listener')
         self.mocks[7].return_value=([],{'rpxy-nodelay':'BPF unavailable'})
         t.bootstrap()
         self.assertEqual(set(t.read_config()['enabled']),set(t.PANEL_DEFAULTS))
-        self.assertEqual(t.read_config()['performance_defaults_skipped'],{'rpxy-nodelay':'BPF unavailable'})
+        self.assertEqual(t.read_config()['performance_defaults_skipped'],{'rpxy-nodelay':'BPF unavailable','rpxy-capacity':'no listener'})
+
+    def test_capacity_upgrade_from_21_and_opt_out(self):
+        t.write_config(dict(initialized=True, enabled=['tcp-memory'], aliases=[], outbound=None,
+                            performance_defaults_initialized=True))
+        t.bootstrap()
+        self.assertEqual(t.read_config()['enabled'], ['rpxy-capacity', 'tcp-memory'])
+        t.revert('rpxy-capacity')
+        t.bootstrap()
+        self.assertEqual(t.read_config()['enabled'], ['tcp-memory'])
+        t.activate('rpxy-capacity', None)
+        t.reassert()
+        self.mocks[11].assert_called_with(True, guard=True)
 
     def test_performance_failure_rolls_back_source_and_choices(self):
         self.mocks[9].side_effect=[RuntimeError('BPF attach failed'),None]

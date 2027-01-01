@@ -33,5 +33,9 @@ class InstallerTests(unittest.TestCase):
         self.assertIsNone(env['check_downgrade']('2.0.1',['reality-alpn'],False))
     def test_current_release_preserves_enabled_performance(self):
         self.assertIsNone(env['check_downgrade']('2.1.0',['tcp-memory'],True))
+    def test_capacity_blocks_old_versions(self):
+        with self.assertRaises(ValueError):
+            env['check_downgrade']('2.1.0',['rpxy-capacity'])
+        env['check_downgrade']('2.2.0',['rpxy-capacity'])
 
 if __name__=='__main__':unittest.main()
